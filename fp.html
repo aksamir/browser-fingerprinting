@@ -1,0 +1,567 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta http-equiv="Content-type" content="text/html;charset=UTF-8" />
+  <title>Fingerprint Calculator</title>
+  <style>
+    h2 {
+        border-bottom: 1px solid #ccc;
+    }
+    pre {
+        max-width: 100vw;
+        white-space: pre-wrap;
+        word-wrap: break-word;
+        overflow-wrap: break-word;
+    }
+    .bsml {
+        display: flex;
+        justify-content: flex-end;
+        margin-right: auto;
+        margin-left: 0;
+        letter-spacing: 1px;
+    }
+  </style>
+  <script>
+    if (!window.isSecureContext) {
+        const script = document.createElement("script");
+        script.type = "text/javascript";
+        script.src = "https://cdn.jsdelivr.net/npm/crypto-js@4.1.1/crypto-js.min.js";
+        document.head.appendChild(script);
+    }
+  </script>
+</head>
+<body>
+  <span class="bsml">بِسْمِ ٱللهِ ٱلرَّحْمَٰنِ ٱلرَّحِيْمِ</span>
+
+  <h2>Fingerprint Hash</h2>
+  <pre id="hash"></pre>
+
+  <h2>Base</h2>
+  <pre id="warn" style="background: rgb(255,175,200); padding: 5px; display: none;"></pre>
+  <pre id="base"></pre>
+
+  <h2>Canvas 2D</h2>
+  <div id="canvas_container1" style="border: 1px solid #000; width: fit-content;"></div>
+  <pre id="canvasFp"></pre>
+
+  <h2>Canvas WebGL</h2>
+  <div id="canvas_container2" style="border: 1px solid #000; width: fit-content;"></div>
+  <pre id="webglFp"></pre>
+
+  <h2>WebGL params</h2>
+  <pre id="webglParams"></pre>
+
+  <h2>Plugins</h2>
+  <pre id="plugins"></pre>
+
+  <h2>Fonts</h2>
+  <pre id="fonts"></pre>
+
+  <script>
+    function toCamelCase(str) {
+        return str.split('_').map((word, index) => {
+            return (index === 0) ? word.toLowerCase() : word.charAt(0).toUpperCase() + word.slice(1).toLowerCase();
+        }).join('');
+    }
+
+    async function calcHash(data) {
+        if (window.isSecureContext) {
+            const encoder = new TextEncoder();
+            const buffer = encoder.encode(JSON.stringify(data));
+            const hashBuffer = await crypto.subtle.digest('SHA-256', buffer); // subtle property can only be used in a secure origin (https)
+            const hashArray = Array.from(new Uint8Array(hashBuffer));
+            const hashHex = hashArray.map(bt => bt.toString(16).padStart(2, '0')).join('');
+            return hashHex;
+        } else {
+            const hashHex = CryptoJS.SHA256(JSON.stringify(data)).toString();
+            return hashHex;
+        }
+    }
+
+    async function getBase() {
+        const base = {
+            isSecureContext: window.isSecureContext
+        };
+        const os = {
+            "0.1.0": "Windows 7",
+            "0.2.0": "Windows 8",
+            "0.3.0": "Windows 8.1",
+            "1.0.0": "Windows 10 1507",
+            "2.0.0": "Windows 10 1511",
+            "3.0.0": "Windows 10 1607",
+            "4.0.0": "Windows 10 1703",
+            "5.0.0": "Windows 10 1709",
+            "6.0.0": "Windows 10 1803",
+            "7.0.0": "Windows 10 1809",
+            "8.0.0": "Windows 10 1903 | 1909",
+            "10.0.0": "Windows 10 2004 | 20H2 | 21H1",
+            "13.0.0": "Windows 11 Previews",
+            "14.0.0": "Windows 11 Previews",
+            "15.0.0": "Windows 11 Release | 2022 SV2",
+            "19.0.0": "Windows 11 2024 H2",
+            "12.6.4": "macOS Monterey",
+            "13.3.0": "macOS Ventura",
+            "5.15.0": "Linux",
+        };
+
+        const navigatorKeys = ["userAgent", "appVersion", "appName", "appCodeName", "appMinorVersion", "product", "productSub", "vendor", "vendorSub", "buildID",
+            "platform", "cpuClass", "oscpu", "hardwareConcurrency", "deviceMemory", "devicePosture", "language", "languages", "browserLanguage", "userLanguage",
+            "systemLanguage", "onLine", "doNotTrack", "msDoNotTrack", "cookieEnabled", "pointerEnabled", "msPointerEnabled", "maxTouchPoints", "msMaxTouchPoints",
+            "msManipulationViewsEnabled", "webdriver", "pdfViewerEnabled", "globalPrivacyControl"
+        ].forEach(function(key) {
+            base[key] = (key in navigator) ? navigator[key] : "undefined";
+        });
+
+        base.userAgentData = await (async () => {
+            if ((navigator.userAgentData) && ("function" == typeof navigator.userAgentData.getHighEntropyValues)) {
+                const highEntropyKeys = ["brands", "mobile", "platform", "platformVersion", "architecture", "bitness", "wow64", "model", "uaFullVersion", "fullVersionList", "formFactors"];
+                const data = await navigator.userAgentData.getHighEntropyValues(highEntropyKeys);
+                const result = {};
+
+                for (const key in data) {
+                    result[key] = data[key];
+                }
+                return result;
+            } else {
+                return {
+                    error: true,
+                    message: "navigator.userAgentData is not supported"
+                };
+            }
+        })();
+
+        base.platformOS = os[base.userAgentData.platformVersion];
+
+        base.screen = {
+            width: screen.width,
+            height: screen.height,
+            colorDepth: screen.colorDepth,
+            pixelDepth: screen.pixelDepth
+        };
+
+        base.availableSize = {
+            width: screen.availWidth,
+            height: screen.availHeight
+        };
+
+        base.window = {
+            innerWidth: window.innerWidth,
+            innerHeight: window.innerHeight,
+            devicePixelRatio: window.devicePixelRatio
+        };
+
+        base.timezone = {
+            name: Intl.DateTimeFormat().resolvedOptions().timeZone,
+            offset: (new Date).getTimezoneOffset()
+        };
+
+        //base.hardwareConcurrency = navigator.hardwareConcurrency;
+        //base.deviceMemory = navigator.deviceMemory || "Not supported";
+
+        base.touchSupport = {
+            maxTouchPoints: navigator.maxTouchPoints || 0,
+            ontouchstart: 'ontouchstart' in window
+        };
+
+        return base;
+    }
+
+    async function getFonts() {
+        const fonts = {installed: {}, notInstalled: {}};
+        const testFonts = ['Sukhumvit Set', 'Waverly', 'Lucida Fax Regular', 'Lucida Calligraphy', 'Yu Mincho', 'Gill Sans MT Bold', 'Futura', 'Tlwg Typo', 'Huxley Titling', 'Segoe Print', 'Chaparral Pro Light', 'Hiragino Sans W8', 'Helvetica Neue Bold', 'BolsterBold', 'Calibri Light', 'Hei Regular', 'Noto Sans KR', 'Segoe UI', 'Commons', 'Liberation Sans', 'Noto Color Emoji', 'AR BERKLEY', 'STFangsong', 'Lucida Fax Demibold', 'Brush Script MT', 'KacstArt', 'WenQuanYi Zen Hei', 'Simplified Arabic', 'Charter', 'Nirmala UI', 'Bradley Hand', 'Broadway', 'STIXNonUnicode', 'Shree Devanagari 714', 'Utopia', 'Avenir Book', 'STIXIntegralsUpSm-Bold', 'STIXSizeFiveSym', 'Zapfino', 'Samyak Devanagari', 'Noto Naskh Arabic', 'Keyboard', 'Cambria Math', 'STXihei', 'Distant Galaxy', 'Source Code Pro', 'Hiragino Sans W5', 'Highboot', 'TakaoPGothic', 'Gadugi', 'Noto Sans CJK', 'Gargi', 'UnPilgi', 'Al Bayan Bold', 'Mistral', 'Keraleeyam', 'Franklin Gothic Medium Italic', 'Oriya Sangam MN Bold', 'Saab', 'Apple Chancery', 'Rockwell Extra Bold', 'Helvetica LT Std', 'Simplified Arabic Fixed', 'Gungseouche', 'Microsoft', 'Glockenspiel', 'Lohit Assamese', 'WenQuanYi Micro Hei', 'Arial Bold Italic', 'Courier', 'Noto Nastaliq Urdu', 'Courier New Italic', 'Gurmukhi', 'STIXVariants-Bold', 'Hiragino Kaku Gothic ProN W3', 'Brush Script MT Italic', 'IrisUPC', 'Kozuka Gothic Pr6N B', 'Georgia', 'Script MT Bold', 'KacstOne', 'Beirut', 'mry_KacstQurn', 'PCMyungjo Regular', 'Loma', 'Luxi Mono', 'Hiragino Kaku Gothic Pro W6', 'PT Sans', 'Latha', 'Pirate', 'Gurmukhi Sangam MN Bold', 'Myanmar MN', 'Noto Serif', 'STIXSizeFiveSym-Regular', 'Gungsuh', 'Hiragino Sans W0', 'ChalkboardBold', 'Sylfaen', 'ITF Devanagari Marathi', 'Lao Sangam MN', 'Noto Sans Hebrew', 'OpenSymbol', 'Goudy Old Style', 'Noto Sans Malayalam', 'MS Serif', 'Browallia New', 'Liberation Sans Narrow', 'Blackoak Std', 'Meiryo', 'Lucida Sans Demibold Italic', 'Kohinoor Bangla', 'Charlemagne Std', 'AR PL UMing HK', 'David', 'STIXIntegralsSm-Bold', 'Carrois Gothic SC', 'Tekton Pro Ext', 'Giddyup Std', 'Showcard Gothic', 'Moonbeam', 'Ume P Gothic', 'TakaoExGothic', 'Nanum Gothic', 'Helvetica Neue Medium', 'Elephant', 'Laksaman', 'Phosphate', 'Nadeem Regular', 'Gujarati Sangam MN Bold', 'Asimov', 'Gill Sans MT Italic', '.Helvetica LT MM', 'Apple SD Gothic Neo', 'Serif', 'Bangla Sangam MN', 'Aparajita', 'Skia Regular', 'LittleLordFontleroy', 'Kalinga', 'Kai', 'NanumGothicCoding', 'Forte', 'Noto Sans TC', 'PingFang TC', 'Kalimati', 'Chiller', 'Tekton Pro', 'Noto Sans Devanagari', 'Chinyen', 'Optima Regular', 'DaunPenh', 'Noto Sans Tamil', 'QuiverItal', 'FreesiaUPC', 'Greek Diner Inline TT', 'Monospace', 'BrowalliaUPC', 'Al Bayan', 'Estrangelo Edessa', 'Tamil MN', 'Yuppy TC Regular', 'Muna', 'URW Chancery L', 'Nina', 'Emmett', 'KacstDecorative', 'BOUTON International Symbols', 'Bitstream Charter', 'Copperplate Light', 'Gigi', 'gargi', 'Noto Sans Armenian', 'Apple LiGothic Medium', 'Telugu Sangam MN', 'TakaoMincho', 'American Typewriter Condensed', 'Noto Sans Gujarati', 'OCR A Std', 'PT Sans Caption Bold', 'Palatino Linotype Bold', 'Martina', 'Khmer UI', 'Dotum', 'Palatino Linotype', 'Perpetua Bold', 'Uroob', 'Cooper Black', 'Hiragino Sans W1', 'Raanana', 'Manorly', 'Lohit Hindi', 'Wingdings', 'Century Gothic Bold', 'Rod', 'Padauk Book', 'Samyak Tamil', 'Tw Cen MT Italic', 'Noto Sans Gurmukhi', 'Mongolian Baiti', 'Terminator Two', 'Nyala', 'Baskerville SemiBold', 'Kalapi', 'Monaco', 'Stencil', 'AR JULIAN', 'Modern No. 20', 'Gurmukhi Sangam MN', 'Ubuntu', 'Diwan Kufi Regular', 'Iskoola Pota', 'CordiaUPC', 'American Typewriter Light', 'Bradley Hand ITC', 'MS PMincho', 'Arial Unicode MS', 'Bastion', 'Gill Sans MT Ext Condensed Bold', 'Gill Sans MT Condensed', 'Russel Write TT', 'Parry Hotter', 'Mishafi Gold', 'STIXSizeOneSym', 'Segoe UI Symbol', 'Samyak Gujarati', 'WenQuanYi Micro Hei Mono', 'Lucida Fax', 'Kai Regular', 'Tw Cen MT Bold', 'Gentium', 'Urdu Typesetting', 'Whimsy TT', 'Courier Oblique', 'Berlin Sans FB Demi', 'MS Reference Specialty', 'Century Schoolbook Bold', 'Diwan Thuluth Regular', 'Noto Emoji', 'WenQuanYi Bitmap Song', 'Brussels', 'Nakula', 'Courier 10 Pitch', 'Bodoni 72', 'Marker Felt Thin', 'Birch Std', 'Wingdings 3', 'OpineHeavy', 'Poplar Std', 'TAMu_Maduram', 'Bahnschrift', 'NanumBarunGothic', 'Waree', 'TSCu_Comic', 'LiHei Pro', 'Adobe Arabic', 'Deja Vu', 'Luminari', 'KacstNaskh', 'AR PL UMing TW MBE', 'Apple SD Gothic Neo Regular', 'Autumn', 'Raanana Bold', 'Aldhabi', 'Mukti Narrow', 'Meiryo Bold', 'Copperplate Bold', 'Mycalc', 'Hansen', 'Corsiva', 'Kohinoor Devanagari', 'Devanagari MT', 'Lohit Kannada', 'Franklin Gothic Book', 'Microsoft JhengHei', 'Papyrus Condensed', 'Gautami', 'MT Extra', 'Kannada MN', 'Tahoma Negreta', 'Andale Mono Version', 'Mshtakan Bold', 'Futura Medium', 'Ebrima', 'RowdyHeavy', 'Meera', 'Geeza Pro', 'Lucida Calligraphy Italic', 'Dingbats', 'Gabriola', 'AR PL UMing TW', 'Comic Sans MS Bold', 'Copperplate', 'Papyrus', 'Constantia Bold', 'Malayalam Sangam MN', 'Georgia Bold', 'Fingerpop', 'New Peninim MT', 'Viner Hand ITC', 'Hei', 'NanumGothic Bold', 'Microsoft JhengHei UI', 'STIXIntegralsUp-Bold', 'Bookshelf Symbol 7', 'Hiragino Sans W6', 'Courier New Bold', 'Bodoni MT', 'Hiragino Kaku Gothic StdN W8', 'Splash', 'Heavy Heap', 'Sinhala MN Bold', 'Lohit Malayalam', 'Vivian', 'Geotype TT', 'Book Antiqua', 'Hoefler Text Black', 'MotoyaLMaru', 'Nadeem', 'STIXSizeOneSym-Bold', 'Harlow Solid Italic', 'MS Mincho', 'AR PL UKai CN', 'Tlwg Mono', 'Noto Sans Sinhala', 'Yuppy SC Regular', 'SimSun', 'Shruti', 'Bodoni MT Black', 'Hiragino Sans GB W3', 'Kohinoor Telugu', 'Arial Baltic', 'Arial', 'Enliven', 'Thonburi', 'Untitled1', 'KaiTi', 'News Gothic MT Bold', 'Kefa', 'AppleGothic', 'Padmaa', 'PT Mono', 'Perpetua', 'Optima Bold', 'InaiMathi', 'Engravers MT Bold', 'Magneto', 'Script', 'Bangla Sangam MN Bold', 'Tlwg Typist', 'Juice ITC', 'Rockwell Condensed', 'Microsoft PhagsPa', 'Kaiti SC Black', 'Telugu Sangam MN Bold', 'Malayalam MN', 'Myanmar MN Bold', 'Garamond Bold', 'Snell Roundhand', 'Wingdings 2', 'Arabic Transparent', 'Lucida Bright', 'Brandish', 'Candara Bold', 'Garuda', 'Avenir Next Heavy', 'Pilgiche', 'Narkisim', 'Noto Sans Kannada', 'Induction', 'Clarendon', 'Utkal', 'Jokerman', 'DIN Alternate', 'Hand Me Down S (BRK)', 'Gill Sans Ultra Bold Condensed', 'Geneva', 'Al Nile', 'Sathu', 'Liberation Mono', 'Niagara Solid', 'Trebuchet MS Bold', 'Dayton', 'Droid Sans', 'Franklin Gothic Book Italic', 'Sawasdee', 'MS Outlook', 'ITF Devanagari', 'Arial Greek', 'Felix Titling', 'KacstPoster', 'Osaka', 'DejaVu LGC Sans', 'PCmyoungjo', 'Nanum Myeongjo', 'Cutive Mono', 'Balthazar', 'Gurmukhi MN Bold', 'Apple Braille Outline 8 Dot', 'STIXIntegralsUp', 'KufiStandardGK', 'Bangla MN', 'Traditional Arabic', 'UnBatang', 'STHeiti', 'Arial Rounded MT Bold', 'AppleMyungjo Regular', 'KacstDigital', 'Lohit Telugu', 'Bell MT Bold', 'Padauk', 'Sinhala Sangam MN Bold', 'Pristina', 'Krungthep', 'SimHei', 'Ume Mincho', 'Skia', 'Blackadder ITC', 'Noto Mono', 'Eurostile Bold', 'TakaoExMincho', 'Sinhala Sangam MN', 'Oriya Sangam MN', 'Arial Narrow Italic', 'RaghuMalayalam', 'DokChampa', 'Arial CE', 'ITF Devanagari Medium', 'Baskerville', 'KacstQurn', 'Britannic Bold', 'Cochin', 'Sans', 'Tempus Sans ITC', 'Noto Sans Canadian Aboriginal', 'Segoe UI Emoji', 'Sakkal Majalla', 'Franklin Gothic Medium', 'Roland', 'Avenir Roman', 'Noto Sans Telugu', 'Droid Sans Mono', 'Calibri', 'Castellar', 'MS Sans Serif', 'HelveticaNeueLT Com 107 XBlkCn', 'Abadi MT Condensed Extra Bold', 'Courier New CE', 'Noto Sans Ethiopic', 'UnDinaru', 'Corsiva Hebrew Bold', 'Lucida Handwriting Italic', 'Yu Gothic', 'Noto Sans Georgian', 'Norasi', 'Angsana New', 'News Gothic MT', 'Hiragino Sans W3', 'KacstTitle', 'Arabic Typesetting', 'Dominican', 'Hiragino Sans W4', 'STSong', 'Batang', 'Century Schoolbook L', 'Menlo', 'GulimChe', 'Minion Pro', 'Sana Regular', 'Diwan Thuluth', 'Myriad Hebrew', 'Leelawadee', 'Noto Sans JP', 'Lucida Handwriting', 'Gill Sans MT', 'STIXIntegralsUpD-Bold', 'Heiti SC', 'Sitka', 'AR PL UMing CN', 'GentiumAlt', 'Monotype Sorts', 'Heiti TC Medium', 'Times New Roman Italic', 'Goudy', 'Noto Sans Bengali', 'Times Bold', 'Bobcat', 'Herculanum', 'STKaiti', 'Ume UI Gothic', 'Vemana2000', 'Candles', 'Al Bayan Plain', 'Lucida Grande', 'Snowdrift', 'Miriam', 'Rondalo', 'Hiragino Mincho ProN W6', 'Franklin Gothic Medium Cond', 'Big Caslon', 'Likhan', 'BN Jinx', 'Hiragino Sans GB W6', 'NISC18030', 'Bernard MT Condensed', 'Arial Narrow Bold Italic', 'System Font', 'Lohit Gujarati', 'UnGraphic', 'Apple Braille', 'STIXGeneral-Regular', 'KacstBook', 'Century Schoolbook', 'Mesquite Std', 'Bauhaus 93', 'Lohit Tamil Classical', 'Vivaldi', 'Lohit Punjabi', 'Lohit Gurmukhi', 'Palatino', 'Zapf Dingbats', 'Terminal', 'STIXSizeFourSym', 'KacstPen', 'Trattatello', 'Devanagari MT Bold', 'Courier New Baltic', 'STIXGeneral-Bold', 'Damascus Bold', 'Tahoma', 'Berlin Sans FB', 'Cordia New', 'Gulim', 'Yuppy SC', 'Segoe UI Semilight', 'Lucida Sans Typewriter', 'Segoe UI Historic', 'Gill Sans Bold', 'Limousine', 'Hiragino Mincho ProN W3', 'Rockwell', 'Bellerose', 'Perpetua Titling MT', 'Imprint MT Shadow', 'Matura MT Script Capitals', 'GungsuhChe', 'Arial Italic', 'AquaKana', 'Didot Bold', 'Lucida Bright Italic', 'TAMu_Kalyani', 'Bell MT', 'Gisha', 'Impact', 'Informal Roman', 'Ravie', 'Tamil Sangam MN Bold', 'Digifit', 'NanumGothic', 'Haxton Logos TT', 'Lohit Devanagari', 'Expressway Rg', 'Tlwg Typewriter', 'Consolas Bold', 'Hombre', 'Arimo', 'Snap ITC', 'Letter Gothic Std', 'Aharoni Bold', 'DotumChe', 'Bookman Old Style', 'Kristen ITC', 'Arial Narrow', 'Kannada MN Bold', 'Cochin Bold', 'Geeza Pro Bold', 'HeadlineA', 'Orator Std', 'Samanata', 'Hiragino Kaku Gothic Pro W3', 'Century Gothic', 'Segoe Pseudo', 'Skinny', 'Ubuntu Condensed', 'Corbel Bold', 'Kefa Bold', 'Modern', 'Silom', 'Gill Sans', 'MingLiU-ExtB', 'Calibri Bold', 'Tamil MN Bold', 'GenevaCY', 'Farah', 'KacstOffice', 'Playbill', 'Chalkboard', 'Javanese Text', 'Bodoni Ornaments', 'Songti TC', 'Sahadeva', 'Hiragino Maru Gothic Pro W4', 'Futura Condensed ExtraBold', 'Gurmukhi MT', 'PR Celtic Narrow', 'Noto Sans Symbols', 'Consolas', 'STIXIntegralsUpD-Regular', 'Ink Free', 'Apple LiSung Light', 'URW Gothic L', 'Telugu MN Bold', 'Gloucester MT Extra Condensed', 'PilGi Regular', 'MingLiU_HKSCS', 'Heiti TC', 'Lucida Console', 'Damascus', 'DejaVu Sans Mono', 'Colonna MT', 'Meiryo UI', 'Valken', 'Farisi', 'High Tower Text', 'HeadLineA Regular', 'Apple Color Emoji', 'Noteworthy Bold', 'Andale Mono', 'Apple SD GothicNeo ExtraBold', 'Abadi MT Condensed Light', 'lklug', 'Zawgyi-One', 'KodchiangUPC', 'Centaur', 'Trajan Pro', 'Copperplate Gothic Bold', 'Agency FB', 'Hiragino Sans W9', 'Lohit Odia', 'Rachana', 'Rekha', 'Borealis', 'Big Caslon Medium', 'Thonburi Bold', 'Nimbus Mono L', 'Flubber', 'Nimbus Roman No9 L', 'Prestige Elite Std', 'Noto Sans', 'Utsaah', 'Diwan Kufi', 'Heiti TC Light', 'Coolsville', 'URW Bookman L', 'Karumbi', 'KufiStandardGK Regular', 'Aharoni', 'Mallige', 'URW Palladio L', 'Eras Bold ITC', 'Liberation Serif', 'Kannada Sangam MN Bold', 'American Typewriter Bold', 'Times Roman', 'Symbole', 'Old English Text MT', 'Levenim MT', 'Hiragino Maru Gothic ProN W4', 'New Peninim MT Bold', 'Calisto MT Bold', 'Marion', 'Noto Sans Lao', 'Stencil Std', 'Alfredo', 'Helvetica Oblique', 'PT Serif', 'Poor Richard', 'Avenir Next Condensed Bold', 'Microsoft New Tai Lue', 'Lithos Pro Regular', 'Goudy Old Style Bold', 'DIN Condensed', 'Noto Sans Oriya', 'AnjaliOldLipi', 'Arial CYR', 'AppleGothic Regular', 'Apple Braille Pinpoint 6 Dot', 'STIXVariants', 'Aakar', '.Times LT MM', 'Kino MT', 'Goudy Stout', 'Navilu', 'Amethyst', 'Microsoft Uighur', 'Gill Sans Ultra Bold', 'Dyuthi', 'Algerian', 'Arial Narrow Bold', 'Chalkboard SE', 'Gujarati Sangam MN', 'Heiti SC Light', 'Savoye LET Plain:1.0', 'Century', 'Kaiti SC', 'Courier New', 'BiauKai', 'Microsoft Tai Le', 'Webdings', 'Apple Symbols', 'Lao MN', 'Neon Lights', 'Marker Felt', 'Arial TUR', 'Bangla MN Bold', 'TSCu_Times', 'Marion Bold', 'Corporate', 'Malayalam Sangam MN Bold', 'Myriad Arabic', 'Apple Braille Pinpoint 8 Dot', 'Creepygirl', 'UnDotum', 'Standard Symbols L', 'Khmer MN', 'Microsoft Tai Le Bold', 'Phosphate Inline', 'Euphemia', 'Baskerville Bold Italic', 'Ayuthaya', 'Bookman Old Style Bold', 'Corbel', 'LilyUPC', 'FangSong', 'Noto Sans Myanmar', 'Sarai', 'Rockwell Bold', 'Avenir Next Demi Bold', 'OldeEnglish', 'Gentium Basic', 'Marlett', 'Chandas', 'Brush Script', 'Phetsarath OT', 'Sana', 'MS PGothic', 'Malayalam MN Bold', 'TakaoPMincho', 'Bodoni MT Poster Compressed', 'Helvetica Bold', 'Desdemona', 'Cambria Bold', 'Perpetua Titling MT Bold', 'Microsoft Himalaya', 'Hoefler Text Ornaments', 'Notram', 'EucrosiaUPC', 'STIXSizeTwoSym', 'Kinnari', 'Nimbus Sans L', 'Khmer Sangam MN', 'Harvest', 'Samyak Malayalam', 'Toledo', 'Tamil Sangam MN', 'FreeSerif', 'Mangal', 'Helvetica Neue', 'Euphemia UCAS Bold', 'Chalkduster', 'AppleMyungjo', 'Footlight MT Light', 'Kartika', 'KacstTitleL', 'Gill', 'Times New Roman Baltic', 'System', 'TlwgMono', 'Rosewood Std Regular', 'Harrington', 'Telugu MN', 'Ani', 'Book Antiqua Bold', 'Jamrul', 'Chaparral Pro', 'Colbert', 'Bitstream Vera Sans', 'STIXIntegralsUpSm', 'PMingLiU', 'Alien Encounters', 'Songti SC Black', 'TlwgTypewriter', 'MoolBoran', 'Palace Script MT', 'Euphemia UCAS', 'KacstScreen', 'Gurmukhi MN', 'Rage Italic', 'Lucida Bright Demibold', 'Brush Script Std', 'FreeMono', 'STIXIntegralsSm', 'Tunga', 'Mael', 'PT Sans Narrow Bold', 'Noto Sans Thai', 'Songti SC', 'MingLiU', 'Purisa', 'Helvetica CY Bold', 'Kedage', 'STIXIntegralsD', 'GungSeo Regular', 'Vladimir Script', 'LastResort', 'Nirmala.ttf', 'Heiti SC Medium', 'Shonar Bangla', 'LiSong Pro', 'DilleniaUPC', 'SF Movie Poster', 'Cursor', 'DejaVu Serif', 'Calisto MT', 'Tw Cen MT', 'Noto Sans Yi', 'STIXGeneral', 'PhrasticMedium', 'Fixedsys', 'Courier Bold', 'Noto Sans Khmer', 'AngsanaUPC', 'Baby Kruffy', 'Ume Gothic', 'Almonte Snow', 'TSCu_Paranar', 'KacstLetter', 'Kokila', 'Salina', 'Niagara Engraved', 'Times New Roman Bold', 'Times New Roman', 'Mishafi', 'Arial Rounded Bold', 'Small Fonts', 'STIXIntegralsD-Bold', 'UnGungseo', 'Trebuchet MS', 'Hobo Std', '18thCentury', 'Plantagenet Cherokee', 'Pagul', 'Khmer MN Bold', 'Kokonor Regular', 'Oriya MN', 'Hiragino Mincho Pro W6', 'Maiandra GD', 'STIXSizeThreeSym', 'Microsoft YaHei UI', 'STIXIntegralsUpD', 'Woodcut', 'Edwardian Script ITC', 'Chilanka', 'Mshtakan', 'Raavi', 'Eurostile', 'Myanmar Text', 'NanumMyeongjo', 'Droid Sans Fallback', 'Hiragino Kaku Gothic Std W8', 'Baskerville SemiBold Italic', 'Gentium Book Basic', 'Cooper Std Black', 'Phosphate Solid', 'Italianate', 'Avenir Next Regular', 'Apple Braille Outline 6 Dot', 'PingFang HK', 'Frankfurter Venetian TT', 'Lucida Grande Bold', 'Didot', 'Lucida Sans Unicode', 'Nasalization', 'Constantia', 'Noto Sans Cherokee', 'Monotype Corsiva', 'Tibetan Machine Uni', 'Avenir', 'Ubuntu Mono', 'KacstFarsi', 'Segoe Script', 'Nueva Std', 'Garamond', 'MelodBold', 'Corsiva Hebrew', 'Gujarati MT Bold', 'Bell MT Italic', 'Lohit Bengali', 'Year supply of fairy cakes', 'Microsoft Yi Baiti', 'Chalkboard Bold', 'BN Machine', 'FreeSans', 'DFKai-SB', 'American Typewriter', 'November', 'STIXSizeThreeSym-Bold', 'Tarzan', 'Kokonor', 'Sinhala MN', 'Braggadocio', 'Tekton Pro Cond', 'Arial Black', 'Vani', 'Kunstler Script', 'French Script MT', 'Uming', 'Baskerville Old Face', 'Lucida Blackletter', 'STIXSizeTwoSym-Bold', 'MS UI Gothic', 'Nimbus Sans L Condensed', 'Nanum Barun Gothic', 'Nueva Std Cond', 'HelveticaCY', 'Ethnocentric', 'Comic Sans MS', 'Verdana Bold', 'Abyssinica SIL', 'DecoType Naskh', 'ArialHB', 'Kailasa', 'Baskerville Bold', 'Chalkboard SE Bold', 'Noto Sans SC', 'HarvestItal', 'Vrinda', 'Curlz MT', 'DejaVu Sans', 'Haettenschweiler', 'Andalus', 'Hoefler Text', 'Lohit Tamil', 'Avenir Next', 'Hiragino Sans W7', 'LetterOMatic!', '8514oem', 'Avenir Next Condensed', 'Yuppy TC', 'Engravers MT', 'STIXNonUnicode-Bold', 'PMingLiU-ExtB', 'Menlo Bold', 'Optima', 'NanumMyeongjo Bold', 'Cambria', 'X-Files', 'Baghdad', 'Arial Hebrew Bold', 'Helvetica Light', 'Khmer OS', 'Arial Hebrew', 'Noteworthy', 'Hiragino Sans W2', 'ITC Stone Serif', 'Myanmar Sangam MN', 'Calvin', 'Kailasa Regular', 'Times', 'Lucida Sans', 'Wide Latin', 'TakaoGothic', 'AcmeFont', 'PenultimateLight', 'Freestyle Script', 'BatangChe', 'Lucida Bright Demibold Italic', 'Stephen', 'SimSun-ExtB', 'Good Times', 'Avenir Black', 'Helvetica', 'Waseem', 'Palatino Bold', 'ori1Uni', 'Cracked Johnnie', 'Myriad Pro', '.Aqua Kana', 'Parchment', 'FrankRuehl', 'MV Boli', 'Onyx', 'Verdana', 'Microsoft YaHei', 'Al Tarikh', 'Devanagari Sangam MN', 'JasmineUPC', 'Microsoft Sans Serif', 'Malgun Gothic', 'Symbol', 'Minerva', 'Umpush', 'Helvetica CY Plain', 'Ume P Mincho', 'Dancing Script', 'Vijaya', 'PT Sans Bold', 'Candara', 'NSimSun', 'Segoe MDL2 Assets', 'Kannada Sangam MN', 'Rockwell Italic', 'SWGamekeys MT', 'Suruma', 'Hollywood Hills', 'Hiragino Mincho Pro W3', 'Arial Bold', 'Gazzarelli', 'Roboto', 'Lao UI', 'PingFang SC', 'STIXSizeFourSym-Bold', 'Gujarati MT', 'Oriya MN Bold', 'SignPainter-HouseScript', 'STIXIntegralsUp-Regular', 'Ukai', 'Khmer OS System', 'MS Reference Sans Serif', 'Lucida Sans Typewriter Bold', 'Californian FB', 'Gubbi', 'Avenir Next Bold', 'TAMu_Kadambri', 'OCR A Extended', 'Pothana2000', 'Deneane', 'MS Gothic', 'Osaka-Mono', 'GB18030 Bitmap', 'OsakaMono', 'Detente', 'Hiragino Kaku Gothic ProN W6', 'Calligraphic'];
+        const knownFonts = ["serif", "sans-serif", "monospace"];
+        const knownFontsMetrics = {};
+        const checkedFonts = {};
+
+        containerElement = document.createElement("div");
+        testElement = document.createElement("span");
+        testElement.style.fontSize = "144px",
+        testElement.innerText = "Hg";
+
+        document.body.appendChild(containerElement);
+        for (const knownFont of knownFonts) {
+            testElement.style.fontFamily = knownFont;
+            containerElement.appendChild(testElement);
+            knownFontsMetrics[knownFont] = {};
+            knownFontsMetrics[knownFont].offsetWidth = testElement.offsetWidth;
+            knownFontsMetrics[knownFont].offsetHeight = testElement.offsetHeight;
+            containerElement.removeChild(testElement);
+        }
+
+        for (const testFont of testFonts) {
+            let fontInstalled = false;
+            for (const knownFont of knownFonts) {
+                if (testElement.style.fontFamily = '"' + testFont + '"' + "," + knownFont, containerElement) {
+                    containerElement.appendChild(testElement);
+                    const fontsSizesMismatched = testElement.offsetWidth != knownFontsMetrics[knownFont].offsetWidth ||
+                        testElement.offsetHeight != knownFontsMetrics[knownFont].offsetHeight;
+                    fontInstalled = fontInstalled || fontsSizesMismatched;
+                    containerElement.removeChild(testElement);
+                }
+            }
+            checkedFonts[testFont] = fontInstalled;
+        }
+        document.body.removeChild(containerElement);
+        const installedFonts = Object.keys(checkedFonts).filter((key) => checkedFonts[key]).sort();
+        fonts.installed.hash = await calcHash(installedFonts);
+        fonts.installed.count = installedFonts.length;
+        fonts.installed.list = installedFonts;
+
+        const notInstalledFonts = Object.keys(checkedFonts).filter((key) => !checkedFonts[key]).sort();
+        fonts.notInstalled.hash = await calcHash(notInstalledFonts);
+        fonts.notInstalled.count = notInstalledFonts.length;
+        fonts.notInstalled.list = notInstalledFonts;
+
+        return fonts;
+    }
+
+    async function getPlugins() {
+        plugins = {};
+        if (navigator.plugins != null) {
+            const installedPlugins = Array.from(navigator.plugins).map(
+                plugin => ({
+                    name: plugin.name,
+                    description: plugin.description,
+                    mimeTypes: Array.from(plugin).map(mime => ({
+                        type: mime.type,
+                        suffixes: mime.suffixes
+                    }))
+                })
+            );
+            plugins.hash = await calcHash(installedPlugins);
+            plugins.count = installedPlugins.length;
+            plugins.list = installedPlugins;
+        } else {
+            plugins.error = "navigator.plugins is null or undefined";
+        }
+        return plugins;
+    }
+
+    async function getCanvasFp() {
+        const result = {};
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+        if (!!!(ctx && canvas.toDataURL)) {
+            result.error = true;
+            result.message = "ctx or canvas.toDataURL method is not supported or blocked";
+        } else {
+            canvas.width = 0xf0;
+            canvas.height = 0x8c;
+            canvas.style.display = "inline";
+            document.getElementById("canvas_container1").appendChild(canvas);
+
+            ctx.rect(0x0, 0x0, 0xa, 0xa);
+            ctx.rect(0x2, 0x2, 0x6, 0x6);
+            result.hash = "";
+            result.winding = !ctx.isPointInPath(0x5, 0x5, "evenodd");
+
+            ctx.textBaseline = "alphabetic";
+            ctx.fillStyle = '#f60';
+            ctx.fillRect(0x7d, 0x1, 0x3e, 0x14);
+            ctx.fillStyle = "#069";
+            ctx.font = "11pt no-real-font-123";
+            ctx.fillText('Cwm\x20fjordbank\x20😃\x20gly', 0x2, 0xf);
+            ctx.fillStyle = "rgba(102, 204, 0, 0.2)";
+            ctx.font = "18pt Arial";
+            ctx.fillText('Cwm\x20fjordbank\x20😃\x20gly', 0x4, 0x2d);
+            ctx.globalCompositeOperation = "multiply";
+            ctx.fillStyle = "rgb(255,0,255)";
+            ctx.beginPath();
+            ctx.arc(0x32, 0x32, 0x32, 0x0, Math.PI * 0x2, true);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "rgb(0,255,255)";
+            ctx.beginPath();
+            ctx.arc(0x64, 0x32, 0x32, 0x0, Math.PI * 0x2, true);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "rgb(255,255,0)";
+            ctx.beginPath();
+            ctx.arc(0x4b, 0x64, 0x32, 0x0, Math.PI * 0x2, true);
+            ctx.closePath();
+            ctx.fill();
+            ctx.fillStyle = "rgb(255,0,255)";
+            ctx.arc(0x4b, 0x4b, 0x4b, 0x0, Math.PI * 0x2, true);
+            ctx.arc(0x4b, 0x4b, 0x19, 0x0, Math.PI * 0x2, true);
+            ctx.fill("evenodd");
+
+            try {
+                result.data = ctx.canvas.toDataURL();
+                result.hash = await calcHash(result);
+            } catch (e) {
+                result.error = true;
+                result.message = `error ${e} occurred while calling toDataURL() canvas method`;
+            }
+        }
+        return result;
+    }
+
+    async function getWebglFp() {
+        const result = {};
+        const canvas = document.createElement("canvas");
+        const gl = canvas.getContext("webgl") || canvas.getContext("experimental-webgl");
+        if (!!!(gl && canvas.toDataURL)) {
+            result.error = true;
+            result.message = "webgl or canvas.toDataURL method is not supported or blocked";
+        } else {
+            const n = gl.createBuffer();
+            if (!n) {
+                result.error = true;
+                result.message = "createBuffer returned null or undefined";
+            } else {
+                document.getElementById("canvas_container2").appendChild(canvas);
+                gl.bindBuffer(gl.ARRAY_BUFFER, n);
+
+                const a = new Float32Array([-.2, -.9, 0, .4, -.26, 0, 0, .732134444, 0]);
+                gl.bufferData(gl.ARRAY_BUFFER, a, gl.STATIC_DRAW);
+                n.itemSize = 3;
+                n.numItems = 3;
+
+                const i = gl.createProgram();
+                const o = gl.createShader(gl.VERTEX_SHADER);
+                gl.shaderSource(o, "attribute vec2 attrVertex;varying vec2 varyinTexCoordinate;uniform vec2 uniformOffset;void main(){varyinTexCoordinate=attrVertex+uniformOffset;gl_Position=vec4(attrVertex,0,1);}");
+                gl.compileShader(o);
+
+                const s = gl.createShader(gl.FRAGMENT_SHADER);
+                gl.shaderSource(s, "precision mediump float;varying vec2 varyinTexCoordinate;void main() {gl_FragColor=vec4(varyinTexCoordinate,0,1);}");
+                gl.compileShader(s);
+                gl.attachShader(i, o);
+                gl.attachShader(i, s);
+                gl.linkProgram(i);
+                gl.useProgram(i);
+
+                i.vertexPosAttrib = gl.getAttribLocation(i, "attrVertex");
+                i.offsetUniform = gl.getUniformLocation(i, "uniformOffset");
+                gl.enableVertexAttribArray(i.vertexPosArray);
+                gl.vertexAttribPointer(i.vertexPosAttrib, n.itemSize, gl.FLOAT, false, 0, 0);
+                gl.uniform2f(i.offsetUniform, 1, 1);
+                gl.drawArrays(gl.TRIANGLE_STRIP, 0, n.numItems);
+
+                try {
+                    result.hash = "";
+                    result.data = gl.canvas.toDataURL();
+                    result.hash = await calcHash(result);
+                } catch (e) {
+                    result.error = true;
+                    result.message = `error ${e} occurred while calling toDataURL() canvas method`;
+                }
+            }
+        }
+        return result;
+    }
+
+    async function getWebglParams() {
+        webGl = {};
+        // "experimental-webgl2" never existed in any browsers
+        // "moz-webgl" (firefox 9, 2011)
+        // "webkit-3d" (safari 5, 2010)
+        const possibleContextNames = ["webgl2", "webgl", "experimental-webgl", "moz-webgl", "webkit-3d", "webgl2-compute"];
+        const supportedContextNames = possibleContextNames.filter((contextName) => !!document.createElement("canvas").getContext(contextName));
+        const supportWebGL1 = supportedContextNames.some(contextName => 'webgl2' != contextName) && !!window.WebGLRenderingContext;
+        const supportWebGL2 = supportedContextNames.some(contextName => 'webgl2' == contextName) && !!window.WebGL2RenderingContext;
+        webGl.supportInfo = {
+            supportWebGL1: supportWebGL1,
+            supportWebGL2: supportWebGL2,
+            supportedContextNames: supportedContextNames
+        };
+        if (supportedContextNames[0]) {
+            const canvas = document.createElement("canvas");
+            const gl = canvas.getContext(supportedContextNames[0]);
+            const glVersion = window.WebGL2RenderingContext && gl instanceof window.WebGL2RenderingContext ? "2" : "1";
+            const contextAttributes = gl.getContextAttributes();
+            const supportedExtensions = gl.getSupportedExtensions();
+            const dm = t => `[${t[0]}, ${t[1]}]`;
+            const ts = t => t ?
+                (gl.clearColor(0, 0, 0, 1), gl.enable(gl.DEPTH_TEST), gl.depthFunc(gl.LEQUAL), gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT), dm(t)) : "";
+            const ks = {
+                contextInfo: {
+                    VERSION: {keyType: "glp"},
+                    SHADING_LANGUAGE_VERSION: {keyType: "glp"},
+                    VENDOR: {keyType: "glp"},
+                    RENDERER: {keyType: "glp"}
+                },
+                debugInfo: {
+                    UNMASKED_VENDOR_WEBGL: {keyType: "ext", extensions: ["WEBGL_debug_renderer_info"]},
+                    UNMASKED_RENDERER_WEBGL: {keyType: "ext", extensions: ["WEBGL_debug_renderer_info"]},
+                },
+                contextAttributes: {
+                    alpha: {keyType: "ca"},
+                    depth: {keyType: "ca"},
+                    stencil: {keyType: "ca"},
+                    desynchronized: {keyType: "ca"},
+                    antialias: {keyType: "ca"},
+                    failIfMajorPerformanceCaveat: {keyType: "ca"},
+                    powerPreference: {keyType: "ca"},
+                    premultipliedAlpha: {keyType: "ca"},
+                    preserveDrawingBuffer: {keyType: "ca"},
+                    xrCompatible: {keyType: "ca"},
+                    drawingBufferColorSpace: {keyType: "gl"},
+                    unpackColorSpace: {keyType: "gl"}
+                },
+                rasterizer: {
+                    ALIASED_LINE_WIDTH_RANGE: {keyType: "glp", process: ts},
+                    ALIASED_POINT_SIZE_RANGE: {keyType: "glp", process: ts}
+                },
+                transformFeedback: {
+                    MAX_TRANSFORM_FEEDBACK_INTERLEAVED_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_TRANSFORM_FEEDBACK_SEPARATE_ATTRIBS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_TRANSFORM_FEEDBACK_SEPARATE_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                },
+                framebuffer: {
+                    MAX_DRAW_BUFFERS_WEBGL: {keyType: "glp", versions: [1]}, // webgl1 only (!)
+                    MAX_DRAW_BUFFERS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_COLOR_ATTACHMENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_SAMPLES: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_RENDERBUFFER_SIZE: {keyType: "glp"},
+                    MAX_VIEWPORT_DIMS: {keyType: "glp", process: dm},
+                    RED_BITS: {keyType: "glp"},
+                    GREEN_BITS: {keyType: "glp"},
+                    BLUE_BITS: {keyType: "glp"},
+                    ALPHA_BITS: {keyType: "glp"},
+                    DEPTH_BITS: {keyType: "glp"},
+                    STENCIL_BITS: {keyType: "glp"},
+                },
+                textures: {
+                    MAX_TEXTURE_SIZE: {keyType: "glp"},
+                    MAX_CUBE_MAP_TEXTURE_SIZE: {keyType: "glp"},
+                    MAX_COMBINED_TEXTURE_IMAGE_UNITS: {keyType: "glp"},
+                    MAX_TEXTURE_MAX_ANISOTROPY_EXT: {
+                        keyType: "ext", extensions: ["EXT_texture_filter_anisotropic", "WEBKIT_EXT_texture_filter_anisotropic", "MOZ_EXT_texture_filter_anisotropic"]
+                    },
+                    MAX_3D_TEXTURE_SIZE: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_ARRAY_TEXTURE_LAYERS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_TEXTURE_LOD_BIAS: {keyType: "glp", versions: [2]}, // webgl2 only
+                },
+                fragmentShader: {
+                    MAX_FRAGMENT_UNIFORM_VECTORS: {keyType: "glp"},
+                    MAX_TEXTURE_IMAGE_UNITS: {keyType: "glp"},
+                    MAX_FRAGMENT_UNIFORM_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_FRAGMENT_UNIFORM_BLOCKS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_FRAGMENT_INPUT_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MIN_PROGRAM_TEXEL_OFFSET: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_PROGRAM_TEXEL_OFFSET: {keyType: "glp", versions: [2]}, // webgl2 only
+                },
+                vertexShader: {
+                    MAX_VERTEX_ATTRIBS: {keyType: "glp"},
+                    MAX_VERTEX_UNIFORM_VECTORS: {keyType: "glp"},
+                    MAX_VERTEX_TEXTURE_IMAGE_UNITS: {keyType: "glp"},
+                    MAX_VARYING_VECTORS: {keyType: "glp"},
+                    MAX_VERTEX_UNIFORM_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_VERTEX_UNIFORM_BLOCKS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_VERTEX_OUTPUT_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_VARYING_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                },
+                uniformBuffers: {
+                    MAX_UNIFORM_BUFFER_BINDINGS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_UNIFORM_BLOCK_SIZE: {keyType: "glp", versions: [2]}, // webgl2 only
+                    UNIFORM_BUFFER_OFFSET_ALIGNMENT: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_COMBINED_UNIFORM_BLOCKS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_COMBINED_VERTEX_UNIFORM_COMPONENTS: {keyType: "glp", versions: [2]}, // webgl2 only
+                    MAX_COMBINED_FRAGMENT_UNIFORM_COMPONENTS: {keyType: "glp", versions: [2]} // webgl2 only
+                }
+            };
+            Object.keys(ks).forEach(function(sectionKey) {
+                webGl[sectionKey] = {};
+                Object.entries(ks[sectionKey]).forEach(([paramName, paramSpec]) => {
+                    let paramVal;
+                    switch (paramSpec["keyType"]) {
+                      case "ca":
+                        paramVal = contextAttributes[paramName];
+                        break;
+                      case "gl":
+                        paramVal = gl[paramName];
+                        break;
+                      case "glp":
+                        if ((paramVal = gl.getParameter(gl[paramName])) == null) {
+                            paramVal = {
+                                error: true,
+                                message: `parameter is only available in webgl ${paramSpec["versions"]} version, but webgl ${glVersion} version is used`
+                            }
+                        }
+                        break;
+                      case "ext":
+                        const extension = paramSpec.extensions.find(extension => !!gl.getExtension(extension));
+                        if (extension) {
+                            paramVal = gl.getParameter(gl.getExtension(extension)[paramName]);
+                        } else {
+                            paramVal = {
+                                error: true,
+                                message: `extension ${paramSpec.extensions} is not available or blocked, can't read ${paramName} param`
+                            }
+                        }
+                        break;
+                    }
+                    if (paramSpec.hasOwnProperty("process")) {
+                        paramVal = paramSpec["process"](paramVal);
+                    }
+                    webGl[sectionKey][toCamelCase(paramName)] = paramVal;
+                });
+            });
+
+            // vertex shader and fragment shader precisions
+            const shaderTypes = ["VERTEX_SHADER", "FRAGMENT_SHADER"],
+                  precisionTypes = ["HIGH_FLOAT", "MEDIUM_FLOAT", "LOW_FLOAT", "HIGH_INT", "MEDIUM_INT", "LOW_INT"],
+                  precisionProperties = ["precision", "rangeMin", "rangeMax"];
+            for (shaderType of shaderTypes) {
+                const shaderTypeKey = toCamelCase(shaderType);
+                const precisionsKey = "precisions";
+                webGl[shaderTypeKey][precisionsKey] = {};
+                for (precisionType of precisionTypes) {
+                    const precisionTypeKey = toCamelCase(precisionType);
+                    webGl[shaderTypeKey][precisionsKey][precisionTypeKey] = {};
+                    for (precisionProperty of precisionProperties) {
+                        webGl[shaderTypeKey][precisionsKey][precisionTypeKey][precisionProperty] =
+                            gl.getShaderPrecisionFormat(gl[shaderType], gl[precisionType])[precisionProperty];
+                    }
+                }
+            }
+
+            // extensions
+            webGl.debugInfo.hash = await calcHash(webGl.debugInfo);
+            webGl.extensions = {
+                hash: await calcHash(supportedExtensions),
+                count: supportedExtensions.length,
+                list: supportedExtensions
+            };
+        } else {
+            webGl.error = true;
+            webGl.message = "WebGL is not supported or blocked";
+        }
+        return webGl;
+    }
+
+    async function getFingerprintHash() {
+      const data = {};
+
+      if (!window.isSecureContext) {
+        const warn = document.getElementById("warn");
+        warn.style.display = "block";
+        warn.textContent = "ATTENTION! UNSECURED ENVIRONMENT DETECTED. SOME PROPERTIES WILL NOT BE DETECTED. PLEASE USE HTTPS OR LOCALHOST.";
+      }
+
+      data.base = await getBase();
+      document.getElementById("base").textContent = JSON.stringify(data.base, null, 2);
+
+      data.plugins = await getPlugins();
+      document.getElementById("plugins").textContent = JSON.stringify(data.plugins, null, 2);
+
+      data.fonts = await getFonts();
+      document.getElementById("fonts").textContent = JSON.stringify(data.fonts, null, 2);
+
+      data.canvasFp = await getCanvasFp();
+      document.getElementById("canvasFp").textContent = JSON.stringify(data.canvasFp, null, 2);
+
+      data.webglFp = await getWebglFp();
+      document.getElementById("webglFp").textContent = JSON.stringify(data.webglFp, null, 2);
+
+      data.webglParams = await getWebglParams();
+      document.getElementById("webglParams").textContent = JSON.stringify(data.webglParams, null, 2);
+
+      data.hash = await calcHash(data);
+      document.getElementById("hash").textContent = data.hash;
+    }
+
+    setTimeout(getFingerprintHash, 500);
+  </script>
+</body>
+</html>
